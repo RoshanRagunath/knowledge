@@ -60,8 +60,8 @@ npm run build-kb    # regenerate functions/api/kb-content.ts from docs/
   binding. Its counts are per Cloudflare location and approximate. For a hard limit, add a WAF
   rate limiting rule on `/api/chat` in the dashboard or put Turnstile in front of it.
 - The chat system prompt mentions n8n and Betty Blocks content that does not exist yet.
-- Docusaurus template leftovers are still published: `src/pages/markdown-page.mdx` and the
-  default social card.
+- The social card (`static/img/docusaurus-social-card.jpg`), favicon and logo are still the Docusaurus
+  defaults. The unused sample page and illustrations were removed on 2026-12-04.
 
 ## Rules
 
