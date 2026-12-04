@@ -48,8 +48,12 @@ export default function ChatWidget(): React.JSX.Element {
         body: JSON.stringify({messages: history}),
       });
 
+      if (res.status === 429) {
+        appendToLast('You have asked a lot of questions in a short time. Try again later.');
+        return;
+      }
       if (!res.ok || !res.body) {
-        appendToLast('Sorry — the assistant is unavailable right now.');
+        appendToLast('Sorry, the assistant is unavailable right now.');
         return;
       }
 
