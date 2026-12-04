@@ -53,8 +53,12 @@ npm run build-kb    # regenerate functions/api/kb-content.ts from docs/
 
 ## Known gaps
 
-- The chat endpoint is public and has no rate limit, origin check or Turnstile. It caps input
-  size only. Don't raise its token or message limits without adding a limit first.
+- The chat endpoint is public. Since 2026-12-04 it is rate limited in `functions/api/rate-limit.ts`
+  (8 per minute and 40 per day per visitor address, 500 per day in total) and only answers on
+  `knowledge.roshanragunath.com` and localhost, so `*.pages.dev` previews get a 403 on chat.
+  The limiter uses the Cache API because Pages Functions cannot use the Workers rate limiting
+  binding. Its counts are per Cloudflare location and approximate. For a hard limit, add a WAF
+  rate limiting rule on `/api/chat` in the dashboard or put Turnstile in front of it.
 - The chat system prompt mentions n8n and Betty Blocks content that does not exist yet.
 - Docusaurus template leftovers are still published: `src/pages/markdown-page.mdx` and the
   default social card.

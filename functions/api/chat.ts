@@ -11,6 +11,7 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 import { KB } from './kb-content';
+import { checkRateLimits, type RateRule } from './rate-limit';
 
 interface Env {
   ANTHROPIC_API_KEY: string;
@@ -26,6 +27,18 @@ const MODEL = 'claude-haiku-4-5';
 const MAX_TOKENS = 1024;
 const MAX_MESSAGES = 10;
 const MAX_CHARS_PER_MESSAGE = 2000;
+
+// The chat spends the Anthropic key, so it only answers on the real site and
+// on a local dev server. Without this, the project's *.pages.dev hostnames
+// would be a second, unprotected door to the same endpoint.
+const ALLOWED_HOSTS = new Set(['knowledge.roshanragunath.com', 'localhost', '127.0.0.1']);
+
+// Limits are approximate and per Cloudflare location (see rate-limit.ts).
+// A real reader asks a handful of questions; these leave room for that.
+const PER_VISITOR_MINUTE: RateRule = { name: 'ip-minute', limit: 8, windowSeconds: 60 };
+const PER_VISITOR_DAY: RateRule = { name: 'ip-day', limit: 40, windowSeconds: 86_400 };
+// Ceiling across all visitors, as a cap on spend if many addresses are used.
+const ALL_VISITORS_DAY: RateRule = { name: 'all-day', limit: 500, windowSeconds: 86_400 };
 
 // Hidden marker Claude appends when a question isn't covered by the KB. Stripped
 // from the user-facing reply; its presence drives the n8n gap alert.
@@ -71,6 +84,37 @@ function validate(body: unknown): ChatMessage[] | null {
 
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   const { request, env } = context;
+
+  if (!ALLOWED_HOSTS.has(new URL(request.url).hostname)) {
+    return Response.json(
+      { error: 'The chat is only available on knowledge.roshanragunath.com.' },
+      { status: 403 }
+    );
+  }
+
+  // Count the request before reading the body or calling Anthropic, so
+  // malformed requests are limited too.
+  const visitor = request.headers.get('cf-connecting-ip') ?? 'unknown';
+  let limited: Awaited<ReturnType<typeof checkRateLimits>> = { ok: true };
+  try {
+    limited = await checkRateLimits([
+      { rule: PER_VISITOR_MINUTE, subject: visitor },
+      { rule: PER_VISITOR_DAY, subject: visitor },
+      { rule: ALL_VISITORS_DAY, subject: 'all' },
+    ]);
+  } catch (err) {
+    // If the cache is unavailable, answer the question instead of failing.
+    // eslint-disable-next-line no-console
+    console.error('rate limit check failed:', err);
+  }
+  if (!limited.ok) {
+    // eslint-disable-next-line no-console
+    console.warn(`chat rate limited by ${limited.rule}`);
+    return Response.json(
+      { error: 'Too many questions in a short time. Try again later.' },
+      { status: 429, headers: { 'retry-after': String(limited.retryAfter ?? 60) } }
+    );
+  }
 
   if (!env.ANTHROPIC_API_KEY) {
     return Response.json({ error: 'Server not configured.' }, { status: 500 });
@@ -158,7 +202,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
           );
         }
       } catch (err) {
-        send(`\n\n_Sorry — something went wrong generating a response._`);
+        send(`\n\n_Sorry, something went wrong generating a response._`);
         done();
         // eslint-disable-next-line no-console
         console.error('chat error:', err);
